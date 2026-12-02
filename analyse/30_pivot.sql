@@ -1,4 +1,6 @@
--- Pivot-ready flat file: one row per file, written to photos_pivot.xlsx.
+-- Pivot-ready flat file: one row per file on disk, written to photos_pivot.xlsx.
+-- The catalog is a lookup here (capture date, last edit); catalog entries not
+-- on disk are in reports/missing_from_disk.csv, not in the pivot.
 --
 -- Run after 20_join.sql, from inside the output folder.
 -- Creates: view photos_located (photos with source and folder columns relative
@@ -35,22 +37,13 @@ SELECT q.*,
 FROM q;
 
 CREATE OR REPLACE VIEW photos_pivot AS
-WITH q AS (SELECT * FROM photos_located),
-moved AS (  -- same name in the whole catalog (also outside the scan root), not on disk there
-    SELECT lower(regexp_extract(c.path, '[^/]+$')) AS lname,
-           min(regexp_replace(c.path, '/[^/]+$', '')) AS catalog_folder
-    FROM catalog_entries c
-    WHERE NOT EXISTS (SELECT 1 FROM scan s WHERE lower(s.path) = c.match_key)
-    GROUP BY 1
-)
+WITH q AS (SELECT * FROM photos_located WHERE on_disk)
 SELECT
-    q.source,
     q.type_group,
     q.ext,
     q.capture_year,
     q.date_source,
-    CASE WHEN q.rel_folder IS NULL THEN '(outside scan root)'
-         WHEN q.rel_folder = '' THEN '(root)'
+    CASE WHEN q.rel_folder = '' THEN '(root)'
          ELSE split_part(q.rel_folder, '/', 1) END AS top_folder,
     CASE WHEN q.rel_folder = '' THEN '(root)' ELSE q.rel_folder END AS folder,
     -- the folder directly below top_folder; empty directly in a top folder or the scan root
@@ -58,17 +51,11 @@ SELECT
     q.folder_path,
     q.name,
     round(q.size_bytes / 1e6, 1) AS size_mb,
-    q.catalog_role,
-    q.lr_file_format,
-    q.pick,
-    q.rating,
-    CASE WHEN q.on_disk AND NOT q.in_catalog AND m.lname IS NOT NULL THEN 'moved?' END AS hint,
-    CASE WHEN q.on_disk AND NOT q.in_catalog THEN m.catalog_folder END AS catalog_folder,
     q.scan_root,
     year(q.last_modified) AS last_modified_year,
     year(q.touch_time) AS last_touched_year,
     year(q.last_edited) AS last_edited_year
-FROM q LEFT JOIN moved m ON m.lname = lower(q.name);
+FROM q;
 
 COPY (SELECT * FROM photos_pivot ORDER BY folder_path, name)
 TO 'photos_pivot.xlsx' (FORMAT xlsx, HEADER true, SHEET 'photos');

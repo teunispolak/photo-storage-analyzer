@@ -80,7 +80,7 @@ Times:
 
 The scan roots are the scope: every row in the `photos` table, the pivot file and the reports is a file under one of the scan roots, and carries that root in `scan_root`. Folder columns are relative to the file's own root. The catalog is used to look up those files (capture date, catalogued or not). Catalog entries outside all scan roots are not analysed; they are counted once, in `join_check.csv` and `reports/reconciliation.csv`.
 
-The catalog is a lookup table, read at the moment of the extract. Files on disk that it does not know are normal and always present: documents and other files Lightroom does not import, system files such as `.DS_Store`, and photos not imported yet. In the pivot they show as `filesystem only`. A pivot filtered or split by `source` shows part of a folder, not all of it.
+The catalog is a lookup table, read at the moment of the extract. Files on disk that it does not know are normal and always present: documents and other files Lightroom does not import, system files such as `.DS_Store`, and photos not imported yet. The pivot holds the files on disk, catalogued or not; the comparison of catalog and disk is in `join_check.csv` and the reports.
 
 ## Join check
 
@@ -116,13 +116,13 @@ Each file gets a `type_group` in the analysis, so a changed grouping applies to 
 | `dropbox` | Dropbox's own files: `.dropbox`, `.dropbox.attr`, anything under `.dropbox.cache/` |
 | `other` | everything else: documents, unlisted extensions, files without an extension |
 
-JPEGs count as `output`, also those from a JPEG-only shoot. The JPEG of a RAW+JPEG pair can be told apart: its `catalog_role` is `attached`.
+JPEGs count as `output`, also those from a JPEG-only shoot.
 
 Changes to the grouping go through an issue and PR, so the analysis output always matches a recorded version; `./psa regress` then shows which files move to another group.
 
 ## Pivot workbook
 
-`photos_pivot.xlsx` has one row per file under the scan root, found in the filesystem, the catalog or both (`source`). Its columns and their meaning are listed in [`analyse/pivot_columns.csv`](../analyse/pivot_columns.csv); that list is the contract, and every change to it comes with pivot impact steps in its PR.
+`photos_pivot.xlsx` has one row per file on disk under the scan roots. The catalog only supplies the capture date (`date_source` says where it came from) and the last Lightroom edit; catalog entries not on disk are not rows. Its columns and their meaning are listed in [`analyse/pivot_columns.csv`](../analyse/pivot_columns.csv); that list is the contract, and every change to it comes with pivot impact steps in its PR.
 
 Keep your pivots in a separate workbook per machine, `~/photo-analysis/clients/<client>/<machine>/pivots.xlsx`, so a new analysis only needs a refresh. Excel for Microsoft 365 for Mac.
 
@@ -148,19 +148,9 @@ After each `./psa analyse` with the default output, Data > Refresh All updates t
 
 If a refresh stops with `The column '…' of the table wasn't found`, the workbook still has the `Changed column type` step: delete it as in step 4 of New workbook, then refresh again.
 
-Reconciliation, the same split as `reports/reconciliation.csv`:
-- Rows: `source`, `catalog_role`
-- Values: Count of `name`, Sum of `size_mb`
+The grand total of Count of `name` is the number of files on disk; check it against `disk_files` in `join_check.csv`.
 
-The grand total is all files in scope; check it against the first line of `reconciliation.csv`.
-
-Example, files on disk that Lightroom does not know:
-- Filters: `type_group` = raw, `source` = filesystem only
-- Rows: `top_folder`, `folder`
-- Columns: `hint`
-- Values: Count of `name`, Sum of `size_mb`
-
-`hint` = `moved?`: the catalog has a file with that name at `catalog_folder`, which may be outside the scan root. Outside it, this is usually a copy of the same photo in another tree; inside it, the file may have been moved outside Lightroom (Find Missing Folder). Empty: not imported.
+Catalog and disk compared, outside the pivot: `join_check.csv` and `reports/reconciliation.csv` (counts), `reports/not_catalogued.csv` (files on disk Lightroom does not know), `reports/missing_from_disk.csv` (catalog entries not on disk).
 
 ## Regression check
 

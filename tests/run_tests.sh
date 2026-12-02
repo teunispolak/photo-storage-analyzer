@@ -293,11 +293,12 @@ json.dump(m, open(p, 'w'), indent=2)" "$work/badcat"
   contract_types=$($py -I -c "import csv,sys; print(','.join(r['type'] for r in csv.DictReader(open(sys.argv[1]))))" "$repo/analyse/pivot_columns.csv")
   check "pivot: xlsx columns and order match the contract" 0 test "$(dq -c "LOAD excel; SELECT string_agg(column_name, ',') FROM (DESCRIBE SELECT * FROM read_xlsx('$ana/photos_pivot.xlsx', sheet = 'photos', all_varchar = true))")" = "$contract_cols"
   check "pivot: column types match the contract" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT string_agg(column_type, ',') FROM (DESCRIBE photos_pivot)")" = "$contract_types"
-  check "pivot: one row per file" 0 test "$(dq -c "LOAD excel; SELECT count(*) FROM read_xlsx('$ana/photos_pivot.xlsx', sheet = 'photos', all_varchar = true)")" = 10
+  check "pivot: one row per file" 0 test "$(dq -c "LOAD excel; SELECT count(*) FROM read_xlsx('$ana/photos_pivot.xlsx', sheet = 'photos', all_varchar = true)")" = 9
   check "pivot: files in the scan root are (root)" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT top_folder || '|' || folder FROM photos_pivot WHERE name = 'root.txt'")" = "(root)|(root)"
   check "pivot: folder is relative, folder_path is full" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT top_folder || '|' || folder || '|' || (folder_path = '$d/vol/Photos/2014/Trip') FROM photos_pivot WHERE name = 'IMG_0001.CR2'")" = "2014|2014/Trip|true"
-  check "pivot: source values" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT string_agg(source || '=' || n, ' ' ORDER BY source) FROM (SELECT source, count(*) AS n FROM photos_pivot GROUP BY 1)")" = "catalog only=1 filesystem and catalog=5 filesystem only=4"
-  check "scope: mapped analysis has only scanned files as rows" 0 test "$(dq "$work/ana_mapped/analysis.duckdb" -c "SELECT count(*) || '/' || count(*) FILTER (WHERE source = 'catalog only') FROM photos_pivot")" = "9/0"
+  check "pivot: rows are the files on disk (disk_files in join_check)" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT (SELECT count(*) FROM photos_pivot) = (SELECT value::BIGINT FROM read_csv('$ana/join_check.csv', all_varchar = true) WHERE metric = 'disk_files')")" = true
+  check "pivot: the catalog-only file is not a row" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT count(*) FROM photos_pivot WHERE name = 'GONE.DNG'")" = 0
+  check "scope: mapped analysis has only scanned files as rows" 0 test "$(dq "$work/ana_mapped/analysis.duckdb" -c "SELECT count(*) FROM photos_pivot")" = 9
   check "pivot: scan_root column" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT string_agg(DISTINCT scan_root, ',') FROM photos_pivot")" = "$d/vol/Photos"
   check "pivot: every row has the scan root" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT count(*) FROM photos_pivot WHERE scan_root IS NULL")" = 0
   check "pivot: subfolder is the folder below top_folder" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT top_folder || '|' || subfolder FROM photos_pivot WHERE name = 'IMG_0001.CR2'")" = "2014|Trip"
@@ -314,7 +315,7 @@ json.dump(m, open(p, 'w'), indent=2)" "$work/badcat"
   check "archive: import moment is the first step, Dutch name, after the session in UTC" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT string_agg(image_id || '=' || strftime(import_time, '%Y-%m-%d %H:%M'), ' ' ORDER BY image_id) FROM lr_import")" = "1000=2021-01-01 09:05 1002=2021-01-01 09:06 1003=2021-01-01 09:00 1004=2021-01-01 09:00"
   check "archive: touch within 10 minutes of the import is not an edit" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT count(*) FROM lr_edit WHERE image_id = 1002 AND edit_time IS NULL")" = 1
   check "archive: touch 2022 kept as an edit (after import), develop step 2023 wins" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT strftime(edit_time, '%Y-%m-%d') FROM lr_edit WHERE image_id = 1000")" = 2023-06-01
-  check "archive: catalog only: catalog's modification year, never touched" 0 test "$(ay GONE.DNG)" = "2016|-|2016"
+  check "archive: catalog only: catalog's modification year (photos table; not in the pivot)" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT year(last_modified) || '|' || coalesce(year(touch_time)::VARCHAR, '-') FROM photos WHERE name = 'GONE.DNG'")" = "2016|-"
   check "archive: not catalogued: modification year only" 0 test "$(ay flagged.jpg)" = "$yy|-|$yy"
   check "archive: every row has a last edited year" 0 test "$(dq "$ana/analysis.duckdb" -c "SELECT count(*) FROM photos_pivot WHERE last_edited_year IS NULL")" = 0
 
@@ -406,13 +407,13 @@ sys.exit(0 if (r['rel_path'], r['top_folder'], r['scan_root']) == ('2020/X1.CR2'
     check "multi: join $metric = $value" 0 metric_is "$work/ana_multi/join_check.csv" $metric $value
   done
   check "multi: reconciliation adds up" 0 $py -I "$repo/tests/check_reconciliation.py" "$work/ana_multi"
-  check "multi: pivot rows per scan root" 0 test "$(dq "$work/ana_multi/analysis.duckdb" -c "SELECT string_agg(scan_root || '=' || n, ' ' ORDER BY scan_root) FROM (SELECT scan_root, count(*) AS n FROM photos_pivot GROUP BY 1)")" = "$d/vol/Extra=2 $d/vol/Photos=10"
-  check "multi: folder relative to its own scan root" 0 test "$(dq "$work/ana_multi/analysis.duckdb" -c "SELECT top_folder || '|' || folder || '|' || source || '|' || capture_year FROM photos_pivot WHERE name = 'X1.CR2'")" = "2020|2020|filesystem and catalog|2020"
+  check "multi: pivot rows per scan root" 0 test "$(dq "$work/ana_multi/analysis.duckdb" -c "SELECT string_agg(scan_root || '=' || n, ' ' ORDER BY scan_root) FROM (SELECT scan_root, count(*) AS n FROM photos_pivot GROUP BY 1)")" = "$d/vol/Extra=2 $d/vol/Photos=9"
+  check "multi: folder relative to its own scan root" 0 test "$(dq "$work/ana_multi/analysis.duckdb" -c "SELECT top_folder || '|' || folder || '|' || capture_year FROM photos_pivot WHERE name = 'X1.CR2'")" = "2020|2020|2020"
   check "multi: volume_by_scan_root per root and source" 0 test "$(rq "SELECT string_agg(regexp_extract(scan_root, '[^/]+\$') || ':' || source || '=' || files || '/' || bytes, ' ' ORDER BY scan_root, source) FROM read_csv('$work/ana_multi/reports/volume_by_scan_root.csv', all_varchar = true)")" = "Extra:filesystem and catalog=1/2 Extra:filesystem only=1/3 Photos:catalog only=1/0 Photos:filesystem and catalog=5/11137 Photos:filesystem only=4/16"
   check "multi: volume_by_folder split by scan root" 0 test "$(rq "SELECT count(DISTINCT scan_root) FROM read_csv('$work/ana_multi/reports/volume_by_folder.csv', all_varchar = true)")" = 2
 
 
-  # Hints, with planted cases on a copy of the database
+  # Planted files on a copy of the database (also used by the regression check below)
   mkdir -p "$work/hints" && cp "$ana/analysis.duckdb" "$work/hints/"
   check "pivot: hints computed on planted cases" 0 sh -c "cd '$work/hints' && env -u AI_AGENT -u CLAUDECODE duckdb -bail analysis.duckdb -c \"
     INSERT INTO photos (path, parent, name, ext, size_bytes, on_disk, in_catalog, type_group, catalog_role) VALUES
@@ -421,10 +422,7 @@ sys.exit(0 if (r['rel_path'], r['top_folder'], r['scan_root']) == ('2020/X1.CR2'
       ('$d/vol/Photos/2015/IMG_8.dng', '2015', 'IMG_8.dng', 'dng', 26000000, true, true, 'raw', 'photo');
     INSERT INTO catalog_entries (file_id, catalog_role, path, match_key, in_scope) VALUES
       (900, 'photo', '/old tree/2018/IMG_9.CR2', '/old tree/2018/img_9.cr2', false)\" -c '.read $repo/analyse/30_pivot.sql' > /dev/null"
-  check "pivot: moved? also when the name is only outside the scan root" 0 test "$(dq "$work/hints/analysis.duckdb" -c "SELECT hint || '|' || catalog_folder FROM photos_pivot WHERE name = 'IMG_9.CR2' AND source = 'filesystem only'")" = "moved?|/old tree/2018"
-  check "pivot: raw next to a catalogued DNG gets no hint" 0 test "$(dq "$work/hints/analysis.duckdb" -c "SELECT count(*) FROM photos_pivot WHERE name = 'IMG_8.CR2' AND hint IS NULL")" = 1
-  check "pivot: only moved? is a hint" 0 test "$(dq "$work/hints/analysis.duckdb" -c "SELECT string_agg(DISTINCT hint, ',') FROM photos_pivot")" = "moved?"
-  check "pivot: files without a cause get no hint" 0 test "$(dq "$work/hints/analysis.duckdb" -c "SELECT count(*) FROM photos_pivot WHERE hint IS NOT NULL")" = 1
+  check "pivot: planted files on disk are rows, without Lightroom columns" 0 test "$(dq "$work/hints/analysis.duckdb" -c "SELECT count(*) FROM photos_pivot WHERE name IN ('IMG_9.CR2', 'IMG_8.CR2', 'IMG_8.dng')")" = 3
 
   # Default output: filed by client and machine, latest per machine
   cl_dir="$work/clients"; anash_c=(env PSA_CLIENTS_DIR="$cl_dir" zsh "$repo/analyse/analyse.sh")
