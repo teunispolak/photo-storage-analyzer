@@ -524,8 +524,8 @@ m['schema'] = 1; json.dump(m, open(p, 'w'), indent=2)" "$work/oldschema"
   check "regress: changed report gives exit 1" 1 rg "$work/bl"
   check "regress: verdict names the report" 0 test "$(verdict)" = "regression: differences in reports/volume_by_type.csv"
   check "regress: summary counts rows and names the column" 0 sh -c "grep -q '^--- reports/volume_by_type.csv: 1 of [0-9]* rows differ' '$work/rg.out' && grep -Eq '^ +type_group +1 row\$' '$work/rg.out'"
-  check "regress: summary shows examples and the diff file" 0 sh -c "grep -q 'examples (full diff: ' '$work/rg.out' && grep -q '^ *-.*,raw_x,' '$work/rg.out'"
-  check "regress: full diff written to a file" 0 sh -c "f=\$(sed -n 's/.*examples (full diff: \(.*\)):/\1/p' '$work/rg.out' | head -1); test -s \"\$f\" && grep -q '^@@' \"\$f\""
+  check "regress: summary names the diff file, without example rows" 0 sh -c "grep -q '^      full diff: ' '$work/rg.out' && ! grep -q ',raw_x,' '$work/rg.out'"
+  check "regress: full diff written to a file" 0 sh -c "f=\$(sed -n 's/^      full diff: //p' '$work/rg.out' | head -1); test -s \"\$f\" && grep -q '^@@' \"\$f\" && grep -q ',raw_x,' \"\$f\""
   check "regress: no full diff on screen by default" 1 grep -q '^@@' "$work/rg.out"
   check "regress: --full prints the full diff" 1 sh -c "PSA_BASELINE='$work/bl' zsh '$repo/analyse/regress.sh' --full > '$work/rg.out' 2>&1"
   check "regress: --full output has the diff" 0 grep -q '^@@' "$work/rg.out"
@@ -538,7 +538,7 @@ h = rows[0]; r, t = h.index('catalog_role'), h.index('type_group')
 for row in rows[1:]: row[r] = 'master'; row[t] = 'old_' + row[t]
 csv.writer(open(p, 'w', newline=''), lineterminator='\n').writerows(rows)" "$work/bl/analysis/reports/missing_from_disk.csv"
   check "regress: two changed columns give exit 1" 1 rg "$work/bl"
-  check "regress: summary names both columns, nothing else" 0 sh -c "awk '/^--- reports\/missing_from_disk.csv/{p=1;next} /^      examples/{p=0} p' '$work/rg.out' | sed -E 's/ *[0-9,]+ rows?\$//; s/^ *//' | sort | tr '\n' ' ' | grep -qx 'catalog_role type_group '"
+  check "regress: summary names both columns, nothing else" 0 sh -c "awk '/^--- reports\/missing_from_disk.csv/{p=1;next} /^      full diff/{p=0} p' '$work/rg.out' | sed -E 's/ *[0-9,]+ rows?\$//; s/^ *//' | sort | tr '\n' ' ' | grep -qx 'catalog_role type_group '"
 
   # a column added in the new analysis, existing values unchanged
   mkbase "$work/bl"; $py -I -c "
