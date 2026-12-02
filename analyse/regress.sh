@@ -15,8 +15,8 @@
 #
 # Compares reports/*.csv, join_check.csv and, when the baseline has one, the
 # contents of photos_pivot.xlsx, as tables: per output the number of rows
-# that differ and in which columns, with a few examples. Full diffs are
-# written to the temporary folder. Ends with one verdict line.
+# that differ and in which columns, and where the full diff is. Full diffs
+# are written to the temporary folder. Ends with one verdict line.
 # Exit: 0 no differences, 1 differences, 2 could not run.
 
 set -uo pipefail

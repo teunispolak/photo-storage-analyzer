@@ -8,7 +8,7 @@ Prints nothing and exits 0 when the files are equal. Otherwise prints:
   --- <label>: <summary>
   then per column the number of rows that differ in it (same row count),
   or the number of rows only in the baseline and only in the new file,
-  then up to 5 example lines.
+  then the path of the full diff.
 Writes the full unified diff to <diff file>; --full also prints it.
 Exit: 0 equal, 1 different, 2 error. Standard library only.
 """
@@ -17,9 +17,6 @@ import csv
 import difflib
 import sys
 from collections import Counter
-
-EXAMPLES = 5
-
 
 def read(path):
     with open(path, newline="", encoding="utf-8") as f:
@@ -103,13 +100,10 @@ def main(argv):
     print(f"--- {label}: {summary}")
     for line in lines:
         print(line)
-    examples = [d.rstrip("\n") for d in diff if d[:1] in "-+" and not d.startswith(("---", "+++"))]
     if full:
         sys.stdout.writelines(diff)
-    elif examples:
-        print(f"      examples (full diff: {diff_path}):")
-        for d in examples[: 2 * EXAMPLES]:
-            print("        " + (d if len(d) <= 160 else d[:157] + "..."))
+    else:
+        print(f"      full diff: {diff_path}")
     return 1
 
 
